@@ -1,0 +1,24 @@
+import tailwindcss from '@tailwindcss/vite'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+import { montarAsistente } from './server/asistente.js'
+
+// Monta el asistente (Socket.IO + Ollama) sobre el propio servidor de Vite:
+// `npm run dev` y `npm run preview` quedan con el chat funcionando sin
+// procesos extra ni puertos adicionales.
+function asistente() {
+  return {
+    name: 'asistente-ollama',
+    configureServer(servidor) {
+      montarAsistente(servidor.httpServer)
+    },
+    configurePreviewServer(servidor) {
+      montarAsistente(servidor.httpServer)
+    },
+  }
+}
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react(), tailwindcss(), asistente()],
+})

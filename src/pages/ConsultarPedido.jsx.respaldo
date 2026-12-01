@@ -1,0 +1,107 @@
+// Búsqueda de pedidos por código (ruta "/pedido").
+// También lista los 5 pedidos más recientes guardados en este dispositivo.
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { listarPedidos, obtenerPedido } from '../services/pedidos.js'
+
+export default function ConsultarPedido() {
+  const navigate = useNavigate()
+  const [codigo, setCodigo] = useState('')
+  const [error, setError] = useState('')
+  // Inicializador lazy: consulta localStorage una sola vez al montar.
+  const [pedidos] = useState(() => listarPedidos().slice(0, 5))
+
+  // Valida el código y redirige a la ficha del pedido si existe.
+  function buscar(event) {
+    event.preventDefault()
+    if (!codigo.trim()) {
+      setError('Ingresa el código de tu pedido.')
+      return
+    }
+    const encontrado = obtenerPedido(codigo)
+    if (!encontrado) {
+      setError(`No encontramos un pedido con el código "${codigo.trim()}".`)
+      return
+    }
+    navigate(`/pedido/${encontrado.id}`)
+  }
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-12">
+      <header className="text-center">
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-500">
+          Seguimiento
+        </p>
+        <h1 className="mt-2 font-display text-4xl font-bold text-brand-950">
+          Consulta tu pedido
+        </h1>
+        <p className="mt-3 text-brand-700">
+          Ingresa el código que te entregamos al confirmar tu compra.
+        </p>
+      </header>
+
+      {/* Formulario de búsqueda por código */}
+      <form
+        onSubmit={buscar}
+        noValidate
+        className="mt-8 rounded-[2rem] border border-brand-200 bg-white p-6 sm:p-8"
+      >
+        <label htmlFor="codigo" className="mb-1 block text-sm font-semibold text-brand-800">
+          Código de pedido
+        </label>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <input
+            id="codigo"
+            value={codigo}
+            onChange={(event) => {
+              setCodigo(event.target.value.toUpperCase())
+              setError('')
+            }}
+            placeholder="PC-ABC123"
+            className="w-full rounded-xl border border-brand-300 bg-white px-4 py-2.5 text-sm uppercase text-brand-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-300"
+          />
+          <button
+            type="submit"
+            className="shrink-0 rounded-full bg-brand-600 px-7 py-2.5 text-sm font-semibold text-brand-50 transition hover:bg-brand-700"
+          >
+            Buscar pedido
+          </button>
+        </div>
+        {error && <p className="mt-2 text-xs font-medium text-red-600">{error}</p>}
+      </form>
+
+      {/* Accesos rápidos a los pedidos recientes del navegador */}
+      {pedidos.length > 0 && (
+        <section className="mt-8">
+          <h2 className="font-display text-xl font-bold text-brand-900">
+            Pedidos recientes en este dispositivo
+          </h2>
+          <ul className="mt-3 space-y-2">
+            {pedidos.map((pedido) => (
+              <li key={pedido.id}>
+                <Link
+                  to={`/pedido/${pedido.id}`}
+                  className="flex items-center justify-between gap-4 rounded-2xl border border-brand-200 bg-white p-4 transition hover:border-brand-400 hover:bg-brand-50"
+                >
+                  <div>
+                    <p className="font-semibold text-brand-900">{pedido.id}</p>
+                    <p className="text-xs text-brand-600">
+                      {pedido.creadoEn.slice(0, 10)} ·{' '}
+                      {pedido.items.length} producto(s)
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-display font-bold text-brand-900">
+                      S/ {pedido.total.toFixed(2)}
+                    </p>
+                    <p className="text-xs text-brand-500">Ver estado →</p>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}

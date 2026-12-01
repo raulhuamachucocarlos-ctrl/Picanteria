@@ -1,0 +1,743 @@
+// Checkout en dos pasos: 1) comprobante + datos del cliente, 2) pago.
+// Simula la pasarela de pagos, crea el pedido y redirige a la ficha de seguimiento.
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useCart } from '../hooks/useCart.js'
+import { crearPedido, procesarPago } from '../services/pedidos.js'
+
+// Clases reutilizadas para no repetir Tailwind en cada campo.
+const claseInput =
+  'w-full rounded-xl border border-brand-300 bg-white px-4 py-2.5 text-sm text-brand-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-300'
+
+const claseEtiqueta = 'mb-1 block text-sm font-semibold text-brand-800'
+
+// Deja solo dígitos (máx. 16) y agrupa de 4 en 4: "4111 1111 1111 1111".
+function formatearTarjeta(valor) {
+  const digitos = valor.replace(/\D/g, '').slice(0, 16)
+  return digitos.replace(/(.{4})/g, '$1 ').trim()
+}
+
+// Columna derecha: detalle de productos y totales del pedido.
+function ResumenPedido({ items, total, comprobante }) {
+  return (
+    <div className="rounded-[2rem] border border-brand-200 bg-white p-6">
+      <h2 className="font-display text-xl font-bold text-brand-900">
+        Resumen del pedido
+      </h2>
+      <p className="text-xs uppercase tracking-wider text-brand-500">
+        {comprobante === 'factura' ? 'Factura electrónica' : 'Boleta electrónica'}
+      </p>
+
+      <ul className="mt-4 space-y-3">
+        {items.map((item) => (
+          <li key={item.id} className="flex items-center gap-3">
+            <span
+              className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-gradient-to-br ${item.color} text-lg`}
+            >
+              {item.emoji}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-brand-900">
+                {item.nombre}
+              </p>
+              <p className="text-xs text-brand-600">
+                {item.cantidad} × S/ {item.precio.toFixed(2)}
+              </p>
+            </div>
+            <span className="text-sm font-semibold text-brand-900">
+              S/ {(item.precio * item.cantidad).toFixed(2)}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-5 space-y-1 border-t border-brand-200 pt-4 text-sm">
+        <div className="flex justify-between text-brand-600">
+          <span>Subtotal</span>
+          <span>S/ {total.toFixed(2)}</span>
+        </div>
+        <div className="flex justify-between text-brand-600">
+          <span>Servicio</span>
+          <span>Incluido</span>
+        </div>
+        <div className="mt-2 flex items-center justify-between border-t border-brand-200 pt-2">
+          <span className="font-semibold text-brand-800">Total a pagar</span>
+          <span className="font-display text-2xl font-bold text-brand-900">
+            S/ {total.toFixed(2)}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function Checkout() {
+  const { items, total, vaciar } = useCart()
+  const navigate = useNavigate()
+
+  // --- Estado del paso 1: comprobante y datos del cliente ---
+  const [paso, setPaso] = useState(1)
+  const [comprobante, setComprobante] = useState('boleta')
+  const [cliente, setCliente] = useState({
+    nombre: '',
+    email: '',
+    telefono: '',
+    documento: '',
+    razonSocial: '',
+    ruc: '',
+    direccionFiscal: '',
+  })
+  // Mensajes de validación por campo (nombre → texto de error).
+  const [errores, setErrores] = useState({})
+
+  // --- Estado del paso 2: método y datos de pago ---
+  const [metodoPago, setMetodoPago] = useState('yape')
+  const [pago, setPago] = useState({
+    telefono: '',
+    numero: '',
+    titular: '',
+    vencimiento: '',
+    cvv: '',
+  })
+  const [errorPago, setErrorPago] = useState('')
+  const [procesando, setProcesando] = useState(false)
+
+  // Actualiza un campo del cliente y borra su error al escribir.
+  function handleCliente(event) {
+    const { name, value } = event.target
+    setCliente((prev) => ({ ...prev, [name]: value }))
+    setErrores((prev) => ({ ...prev, [name]: undefined }))
+  }
+
+  // Igual que handleCliente, pero formatea el número de tarjeta.
+  function handlePago(event) {
+    const { name, value } = event.target
+    const limpio = name === 'numero' ? formatearTarjeta(value) : value
+    setPago((prev) => ({ ...prev, [name]: limpio }))
+    setErrores((prev) => ({ ...prev, [name]: undefined }))
+  }
+
+  // Valida el paso 1 según el tipo de comprobante (boleta = DNI, factura = RUC).
+  function validarPaso1() {
+    const nuevos = {}
+    if (comprobante === 'factura') {
+      if (cliente.razonSocial.trim().length < 3) {
+        nuevos.razonSocial = 'Ingresa la razón social.'
+      }
+      if (!/^\d{11}$/.test(cliente.ruc)) {
+        nuevos.ruc = 'El RUC debe tener 11 dígitos.'
+      }
+      if (cliente.direccionFiscal.trim().length < 5) {
+        nuevos.direccionFiscal = 'Ingresa la dirección fiscal.'
+      }
+    } else {
+      if (cliente.nombre.trim().length < 2) {
+        nuevos.nombre = 'Ingresa tu nombre completo.'
+      }
+      if (!/^\d{8}$/.test(cliente.documento)) {
+        nuevos.documento = 'El DNI debe tener 8 dígitos.'
+      }
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cliente.email)) {
+      nuevos.email = 'Ingresa un correo válido.'
+    }
+    if (cliente.telefono.replace(/\D/g, '').length < 6) {
+      nuevos.telefono = 'Ingresa un teléfono válido.'
+    }
+    setErrores(nuevos)
+    return Object.keys(nuevos).length === 0
+  }
+
+  // Avanza al paso 2 solo si la validación del paso 1 pasa.
+  function irAPago(event) {
+    event.preventDefault()
+    if (validarPaso1()) setPaso(2)
+  }
+
+  // Valida los datos del método de pago elegido (Yape o tarjeta).
+  function validarPago() {
+    const nuevos = {}
+    if (metodoPago === 'yape') {
+      if (!/^\d{9}$/.test(pago.telefono)) {
+        nuevos.telefono = 'El celular Yape debe tener 9 dígitos.'
+      }
+    } else {
+      if (pago.numero.replace(/\s+/g, '').length !== 16) {
+        nuevos.numero = 'El número de tarjeta debe tener 16 dígitos.'
+      }
+      if (pago.titular.trim().length < 3) {
+        nuevos.titular = 'Ingresa el nombre del titular.'
+      }
+      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(pago.vencimiento)) {
+        nuevos.vencimiento = 'Usa el formato MM/AA.'
+      }
+      if (!/^\d{3,4}$/.test(pago.cvv)) {
+        nuevos.cvv = 'CVV inválido.'
+      }
+    }
+    setErrores(nuevos)
+    return Object.keys(nuevos).length === 0
+  }
+
+  // Flujo final: valida → procesa el pago → crea el pedido → limpia el carrito
+  // → redirige a la ficha. Si el pago falla, se queda en el paso 2 con el error.
+  async function pagar(event) {
+    event.preventDefault()
+    setErrorPago('')
+    if (!validarPago()) return
+
+    setProcesando(true)
+    try {
+      const resultado = await procesarPago({
+        metodo: metodoPago,
+        monto: total,
+        datos: pago,
+      })
+
+      const datosCliente =
+        comprobante === 'factura'
+          ? {
+              tipoDocumento: 'RUC',
+              razonSocial: cliente.razonSocial,
+              documento: cliente.ruc,
+              direccionFiscal: cliente.direccionFiscal,
+              email: cliente.email,
+              telefono: cliente.telefono,
+            }
+          : {
+              tipoDocumento: 'DNI',
+              nombre: cliente.nombre,
+              documento: cliente.documento,
+              email: cliente.email,
+              telefono: cliente.telefono,
+            }
+
+      const pedido = crearPedido({
+        items,
+        total,
+        comprobante,
+        cliente: datosCliente,
+        pago: resultado,
+      })
+
+      vaciar()
+      navigate(`/pedido/${pedido.id}`)
+    } catch (error) {
+      setErrorPago(error.message)
+      setProcesando(false)
+    }
+  }
+
+  // Guardia: sin productos no hay nada que cobrar (salvo que ya se esté pagando).
+  if (items.length === 0 && !procesando) {
+    return (
+      <div className="mx-auto grid max-w-xl place-items-center px-4 py-24 text-center">
+        <p className="text-6xl">🛒</p>
+        <h1 className="mt-4 font-display text-3xl font-bold text-brand-950">
+          Tu carrito está vacío
+        </h1>
+        <p className="mt-2 text-brand-700">
+          Agrega algunos platos del menú antes de continuar con el pago.
+        </p>
+        <Link
+          to="/"
+          className="mt-6 rounded-full bg-brand-600 px-7 py-3 text-sm font-semibold text-brand-50 transition hover:bg-brand-700"
+        >
+          Ir a la carta
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-12">
+      <header className="mb-8">
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-500">
+          Finaliza tu compra
+        </p>
+        <h1 className="mt-1 font-display text-4xl font-bold text-brand-950">
+          Checkout
+        </h1>
+      </header>
+
+      {/* Indicador de progreso de los 3 pasos del checkout */}
+      <ol className="mb-8 flex flex-wrap items-center gap-3 text-sm font-semibold">
+        {[
+          { n: 1, label: 'Datos y comprobante' },
+          { n: 2, label: 'Pago' },
+          { n: 3, label: 'Confirmación' },
+        ].map((step) => {
+          const activo = paso === step.n
+          const hecho = paso > step.n
+          return (
+            <li key={step.n} className="flex items-center gap-2">
+              <span
+                className={`grid h-8 w-8 place-items-center rounded-full ${
+                  activo
+                    ? 'bg-brand-600 text-brand-50'
+                    : hecho
+                      ? 'bg-leaf-600 text-white'
+                      : 'bg-brand-200 text-brand-700'
+                }`}
+              >
+                {hecho ? '✓' : step.n}
+              </span>
+              <span
+                className={activo ? 'text-brand-900' : 'text-brand-500'}
+              >
+                {step.label}
+              </span>
+              {step.n < 3 && <span className="mx-1 text-brand-300">—</span>}
+            </li>
+          )
+        })}
+      </ol>
+
+      <div className="grid gap-8 lg:grid-cols-5">
+        <div className="lg:col-span-3">
+          {/* ---------- Paso 1: comprobante y datos ---------- */}
+          {paso === 1 && (
+            <form
+              onSubmit={irAPago}
+              noValidate
+              className="rounded-[2rem] border border-brand-200 bg-white p-6 sm:p-8"
+            >
+              <h2 className="font-display text-xl font-bold text-brand-900">
+                Comprobante de pago
+              </h2>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {[
+                  {
+                    id: 'boleta',
+                    titulo: 'Boleta electrónica',
+                    detalle: 'Para consumo personal (DNI).',
+                  },
+                  {
+                    id: 'factura',
+                    titulo: 'Factura electrónica',
+                    detalle: 'Para empresas (RUC).',
+                  },
+                ].map((opcion) => (
+                  <button
+                    key={opcion.id}
+                    type="button"
+                    onClick={() => {
+                      setComprobante(opcion.id)
+                      setErrores({})
+                    }}
+                    className={`rounded-2xl border-2 p-4 text-left transition ${
+                      comprobante === opcion.id
+                        ? 'border-brand-600 bg-brand-100/60'
+                        : 'border-brand-200 hover:border-brand-300'
+                    }`}
+                  >
+                    <p className="font-semibold text-brand-900">{opcion.titulo}</p>
+                    <p className="text-xs text-brand-600">{opcion.detalle}</p>
+                  </button>
+                ))}
+              </div>
+
+              <h2 className="mt-8 font-display text-xl font-bold text-brand-900">
+                Tus datos
+              </h2>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                {comprobante === 'factura' ? (
+                  <>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="razonSocial" className={claseEtiqueta}>
+                        Razón social
+                      </label>
+                      <input
+                        id="razonSocial"
+                        name="razonSocial"
+                        value={cliente.razonSocial}
+                        onChange={handleCliente}
+                        placeholder="Pastelería La Espiga S.A.C."
+                        className={claseInput}
+                      />
+                      {errores.razonSocial && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.razonSocial}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="ruc" className={claseEtiqueta}>
+                        RUC
+                      </label>
+                      <input
+                        id="ruc"
+                        name="ruc"
+                        inputMode="numeric"
+                        value={cliente.ruc}
+                        onChange={handleCliente}
+                        placeholder="20123456789"
+                        className={claseInput}
+                      />
+                      {errores.ruc && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.ruc}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="direccionFiscal" className={claseEtiqueta}>
+                        Dirección fiscal
+                      </label>
+                      <input
+                        id="direccionFiscal"
+                        name="direccionFiscal"
+                        value={cliente.direccionFiscal}
+                        onChange={handleCliente}
+                        placeholder="Av. Ejército 123, Arequipa"
+                        className={claseInput}
+                      />
+                      {errores.direccionFiscal && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.direccionFiscal}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="nombre" className={claseEtiqueta}>
+                        Nombre completo
+                      </label>
+                      <input
+                        id="nombre"
+                        name="nombre"
+                        value={cliente.nombre}
+                        onChange={handleCliente}
+                        placeholder="María Fernández"
+                        className={claseInput}
+                      />
+                      {errores.nombre && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.nombre}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="documento" className={claseEtiqueta}>
+                        DNI
+                      </label>
+                      <input
+                        id="documento"
+                        name="documento"
+                        inputMode="numeric"
+                        value={cliente.documento}
+                        onChange={handleCliente}
+                        placeholder="12345678"
+                        className={claseInput}
+                      />
+                      {errores.documento && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.documento}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="telefono" className={claseEtiqueta}>
+                        Teléfono
+                      </label>
+                      <input
+                        id="telefono"
+                        name="telefono"
+                        type="tel"
+                        value={cliente.telefono}
+                        onChange={handleCliente}
+                        placeholder="954 123 456"
+                        className={claseInput}
+                      />
+                      {errores.telefono && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.telefono}
+                        </p>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {comprobante === 'factura' && (
+                  <div>
+                    <label htmlFor="telefono-factura" className={claseEtiqueta}>
+                      Teléfono
+                    </label>
+                    <input
+                      id="telefono-factura"
+                      name="telefono"
+                      type="tel"
+                      value={cliente.telefono}
+                      onChange={handleCliente}
+                      placeholder="954 123 456"
+                      className={claseInput}
+                    />
+                    {errores.telefono && (
+                      <p className="mt-1 text-xs font-medium text-red-600">
+                        {errores.telefono}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="email" className={claseEtiqueta}>
+                    Correo electrónico
+                  </label>
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    value={cliente.email}
+                    onChange={handleCliente}
+                    placeholder="maria@correo.com"
+                    className={claseInput}
+                  />
+                  {errores.email && (
+                    <p className="mt-1 text-xs font-medium text-red-600">
+                      {errores.email}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-6 flex justify-end">
+                <button
+                  type="submit"
+                  className="rounded-full bg-brand-600 px-7 py-3 text-sm font-semibold text-brand-50 transition hover:bg-brand-700"
+                >
+                  Continuar al pago →
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* ---------- Paso 2: método de pago ---------- */}
+          {paso === 2 && (
+            <form
+              onSubmit={pagar}
+              noValidate
+              className="rounded-[2rem] border border-brand-200 bg-white p-6 sm:p-8"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-xl font-bold text-brand-900">
+                  Método de pago
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setPaso(1)}
+                  className="text-sm font-semibold text-brand-600 hover:underline"
+                >
+                  ← Editar datos
+                </button>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {[
+                  { id: 'yape', titulo: 'Yape', detalle: 'Paga con tu celular.' },
+                  {
+                    id: 'tarjeta',
+                    titulo: 'Tarjeta',
+                    detalle: 'Débito o crédito.',
+                  },
+                ].map((opcion) => (
+                  <button
+                    key={opcion.id}
+                    type="button"
+                    onClick={() => {
+                      setMetodoPago(opcion.id)
+                      setErrorPago('')
+                      setErrores({})
+                    }}
+                    className={`rounded-2xl border-2 p-4 text-left transition ${
+                      metodoPago === opcion.id
+                        ? 'border-brand-600 bg-brand-100/60'
+                        : 'border-brand-200 hover:border-brand-300'
+                    }`}
+                  >
+                    <p className="font-semibold text-brand-900">{opcion.titulo}</p>
+                    <p className="text-xs text-brand-600">{opcion.detalle}</p>
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                {metodoPago === 'yape' ? (
+                  <>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="yape-telefono" className={claseEtiqueta}>
+                        Celular asociado a Yape
+                      </label>
+                      <input
+                        id="yape-telefono"
+                        name="telefono"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={9}
+                        value={pago.telefono}
+                        onChange={handlePago}
+                        placeholder="987654321"
+                        className={claseInput}
+                      />
+                      {errores.telefono && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.telefono}
+                        </p>
+                      )}
+                    </div>
+                    <p className="rounded-xl bg-brand-100 p-4 text-xs text-brand-700 sm:col-span-2">
+                      🔐 Simulación: enviaremos una solicitud de pago de{' '}
+                      <strong>S/ {total.toFixed(2)}</strong> a tu Yape. No se
+                      realizará ningún cargo real.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="numero" className={claseEtiqueta}>
+                        Número de tarjeta
+                      </label>
+                      <input
+                        id="numero"
+                        name="numero"
+                        inputMode="numeric"
+                        value={pago.numero}
+                        onChange={handlePago}
+                        placeholder="4111 1111 1111 1111"
+                        className={claseInput}
+                      />
+                      {errores.numero && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.numero}
+                        </p>
+                      )}
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label htmlFor="titular" className={claseEtiqueta}>
+                        Titular de la tarjeta
+                      </label>
+                      <input
+                        id="titular"
+                        name="titular"
+                        value={pago.titular}
+                        onChange={handlePago}
+                        placeholder="MARIA FERNANDEZ"
+                        className={claseInput}
+                      />
+                      {errores.titular && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.titular}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="vencimiento" className={claseEtiqueta}>
+                        Vencimiento
+                      </label>
+                      <input
+                        id="vencimiento"
+                        name="vencimiento"
+                        value={pago.vencimiento}
+                        onChange={handlePago}
+                        placeholder="MM/AA"
+                        maxLength={5}
+                        className={claseInput}
+                      />
+                      {errores.vencimiento && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.vencimiento}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="cvv" className={claseEtiqueta}>
+                        CVV
+                      </label>
+                      <input
+                        id="cvv"
+                        name="cvv"
+                        inputMode="numeric"
+                        maxLength={4}
+                        value={pago.cvv}
+                        onChange={handlePago}
+                        placeholder="123"
+                        className={claseInput}
+                      />
+                      {errores.cvv && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          {errores.cvv}
+                        </p>
+                      )}
+                    </div>
+                    <p className="rounded-xl bg-brand-100 p-4 text-xs text-brand-700 sm:col-span-2">
+                      🔐 Simulación: usa cualquier tarjeta de 16 dígitos. Prueba
+                      una terminada en <strong>0000</strong> para ver un pago
+                      rechazado.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {errorPago && (
+                <div className="mt-4 flex items-start gap-3 rounded-xl bg-red-50 p-4 text-sm text-red-700">
+                  <span className="text-lg">⚠️</span>
+                  <p>{errorPago}</p>
+                </div>
+              )}
+
+              <div className="mt-6 flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-xs text-brand-500">Total a pagar</p>
+                  <p className="font-display text-2xl font-bold text-brand-900">
+                    S/ {total.toFixed(2)}
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  disabled={procesando}
+                  className="rounded-full bg-leaf-600 px-7 py-3 text-sm font-semibold text-white transition hover:bg-leaf-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {procesando ? 'Procesando…' : 'Pagar ahora'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {/* Resumen del pedido + nota de que el pago es una simulación */}
+        <div className="lg:col-span-2">
+          <ResumenPedido
+            items={items}
+            total={total}
+            comprobante={comprobante}
+          />
+          <div className="mt-4 rounded-2xl bg-brand-950 p-5 text-brand-50">
+            <p className="text-sm font-semibold">🔐 Pago seguro simulado</p>
+            <p className="mt-1 text-xs text-brand-300">
+              Esta es una demostración. No se procesan pagos reales ni se
+              almacenan datos de tarjetas.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Modal de bloqueo mientras el "microservicio" procesa el pago */}
+      {procesando && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-brand-950/60 backdrop-blur-sm">
+          <div className="mx-4 w-full max-w-sm rounded-[2rem] bg-brand-50 p-8 text-center shadow-2xl">
+            <span className="mx-auto block h-14 w-14 animate-spin rounded-full border-4 border-brand-200 border-t-brand-600" />
+            <h2 className="mt-5 font-display text-xl font-bold text-brand-900">
+              Procesando tu pago
+            </h2>
+            <p className="mt-2 text-sm text-brand-600">
+              El microservicio de pagos está procesando y verificando la
+              transacción. No cierres esta ventana…
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,73 @@
+@import 'tailwindcss'; /* Importa los estilos de Tailwind */
+
+@theme { /* Define la paleta del tema */
+  --color-brand-50: #fdf6ee; /* Define el color brand 50 */
+  --color-brand-100: #f8e7d0; /* Define el color brand 100 */
+  --color-brand-200: #f0cda1; /* Define el color brand 200 */
+  --color-brand-300: #e6ad6c; /* Define el color brand 300 */
+  --color-brand-400: #db8a45; /* Define el color brand 400 */
+  --color-brand-500: #c96b28; /* Define el color brand 500 */
+  --color-brand-600: #ad531e; /* Define el color brand 600 */
+  --color-brand-700: #8c3f1b; /* Define el color brand 700 */
+  --color-brand-800: #71341b; /* Define el color brand 800 */
+  --color-brand-900: #5c2c19; /* Define el color brand 900 */
+  --color-brand-950: #32150b; /* Define el color brand 950 */
+
+  --color-leaf-50: #f2f8ed; /* Define el color leaf 50 */
+  --color-leaf-100: #e2efd4; /* Define el color leaf 100 */
+  --color-leaf-200: #c5dfae; /* Define el color leaf 200 */
+  --color-leaf-300: #9dc77f; /* Define el color leaf 300 */
+  --color-leaf-400: #79ad57; /* Define el color leaf 400 */
+  --color-leaf-500: #5b8f3a; /* Define el color leaf 500 */
+  --color-leaf-600: #44712b; /* Define el color leaf 600 */
+  --color-leaf-700: #365825; /* Define el color leaf 700 */
+  --color-leaf-800: #2d4722; /* Define el color leaf 800 */
+  --color-leaf-900: #263c1f; /* Define el color leaf 900 */
+
+  --font-display: 'Georgia', 'Cambria', serif; /* Define la fuente para títulos */
+} /* Cierra el bloque del tema */
+
+@layer base { /* Capa con estilos base */
+  html { /* Ajusta el elemento html */
+    scroll-behavior: smooth; /* Hace el desplazamiento suave */
+  } /* Cierra la regla html */
+
+  body { /* Estilos generales del cuerpo */
+    @apply bg-brand-50 text-brand-950 antialiased; /* Aplica fondo, texto y suavizado */
+    font-family: 'Segoe UI', system-ui, sans-serif; /* Establece la tipografía principal */
+  } /* Cierra la regla body */
+
+  ::selection { /* Estilo del texto seleccionado */
+    @apply bg-brand-300 text-brand-950; /* Colorea la selección de texto */
+  } /* Cierra la regla selection */
+} /* Cierra la capa base */
+
+@layer utilities { /* Capa de utilidades personalizadas */
+  .text-balance { /* Define la utilidad text-balance */
+    text-wrap: balance; /* Equilibra las líneas de texto */
+  } /* Cierra la utilidad */
+} /* Cierra la capa de utilidades */
+
+@media print { /* Reglas solo para impresión */
+  body * { /* Oculta todo el cuerpo */
+    visibility: hidden !important; /* Fuerza la ocultación al imprimir */
+  } /* Cierra la regla body */
+
+  #comprobante-imprimible, /* Selecciona el comprobante */
+  #comprobante-imprimible * { /* Incluye los hijos del comprobante */
+    visibility: visible !important; /* Fuerza que se vea al imprimir */
+  } /* Cierra la regla del comprobante */
+
+  #comprobante-imprimible { /* Ajusta la posición del comprobante */
+    position: absolute !important; /* Lo sitúa de forma absoluta */
+    inset: 0 auto auto 0; /* Lo ancla arriba a la izquierda */
+    width: 100% !important; /* Ocupa todo el ancho */
+    margin: 0 !important; /* Quita los márgenes */
+    border: 0 !important; /* Quita el borde */
+    box-shadow: none !important; /* Quita la sombra */
+  } /* Cierra la regla del comprobante */
+
+  .no-imprimir { /* Oculta elementos al imprimir */
+    display: none !important; /* No muestra esos elementos */
+  } /* Cierra la regla */
+} /* Cierra la consulta de impresión */

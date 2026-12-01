@@ -1,0 +1,143 @@
+// Capa de "servicios": simula el backend de pedidos usando localStorage.
+// No hay servidor real; los pagos y estados son simulados a propósito (demo).
+
+// Clave donde se guarda la lista de pedidos del navegador.
+const ORDERS_KEY = 'chela-orders'
+
+// Estados posibles de un pedido, en orden de avance.
+export const ESTADOS = [
+  {
+    id: 'recibido',
+    label: 'Pedido recibido',
+    descripcion: 'Verificamos tu pago y recibimos tu pedido.',
+    emoji: '🧾',
+  },
+  {
+    id: 'preparando',
+    label: 'En preparación',
+    descripcion: 'Nuestras cocineras están preparando tus platos.',
+    emoji: '👩‍🍳',
+  },
+  {
+    id: 'listo',
+    label: 'Listo para servir',
+    descripcion: 'Tu pedido está listo y esperando por ti.',
+    emoji: '🍽️',
+  },
+  {
+    id: 'entregado',
+    label: 'Entregado',
+    descripcion: '¡Buen provecho! Gracias por tu visita.',
+    emoji: '🎉',
+  },
+]
+
+// Promesa que resuelve tras `ms` milisegundos (fingir latencia de red).
+function esperar(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+// Lee y parsea los pedidos guardados; devuelve [] si no hay nada o hay error.
+function leerPedidos() {
+  try {
+    const guardado = localStorage.getItem(ORDERS_KEY)
+    return guardado ? JSON.parse(guardado) : []
+  } catch {
+    return []
+  }
+}
+
+function guardarPedidos(pedidos) {
+  localStorage.setItem(ORDERS_KEY, JSON.stringify(pedidos))
+}
+
+// Genera un código tipo "PC-XXXXXX" que no esté ya en uso.
+function generarId(pedidos) {
+  let id = ''
+  do {
+    id = `PC-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
+  } while (pedidos.some((pedido) => pedido.id === id))
+  return id
+}
+
+// Devuelve todos los pedidos guardados en este dispositivo.
+export function listarPedidos() {
+  return leerPedidos()
+}
+
+// Busca un pedido por su código (sin distinguir mayúsculas/minúsculas).
+export function obtenerPedido(id) {
+  if (!id) return null
+  const buscado = id.trim().toUpperCase()
+  return leerPedidos().find((pedido) => pedido.id === buscado) ?? null
+}
+
+// Estado derivado del tiempo transcurrido desde la creación:
+// 0-30s recibido → 30-90s preparando → 90-180s listo → luego entregado.
+export function calcularEstado(pedido) {
+  const segundos = (Date.now() - new Date(pedido.creadoEn).getTime()) / 1000
+  if (segundos < 30) return 'recibido'
+  if (segundos < 90) return 'preparando'
+  if (segundos < 180) return 'listo'
+  return 'entregado'
+}
+
+// Simula la llamada a la pasarela de pagos (con demoras y fallos).
+// Regla de negocio: cualquier tarjeta terminada en 0000 es rechazada.
+export async function procesarPago({ metodo, monto, datos }) {
+  await esperar(1400)
+
+  const numero = (datos.numero ?? '').replace(/\s+/g, '')
+  if (metodo === 'tarjeta' && numero.endsWith('0000')) {
+    throw new Error(
+      'El banco rechazó el pago. Verifica los datos de tu tarjeta o elige otro medio de pago.',
+    )
+  }
+
+  await esperar(900)
+
+  return {
+    aprobado: true,
+    metodo,
+    monto,
+    referencia: `PAY-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
+    verificadoEn: new Date().toISOString(),
+  }
+}
+
+// Crea el pedido, lo guarda al inicio de la lista y lo devuelve con su código.
+export function crearPedido({ items, total, comprobante, cliente, pago }) {
+  const pedidos = leerPedidos()
+  const nuevo = {
+    id: generarId(pedidos),
+    creadoEn: new Date().toISOString(),
+    estado: 'recibido',
+    items,
+    total,
+    comprobante,
+    cliente,
+    pago,
+    calificacion: null,
+  }
+  guardarPedidos([nuevo, ...pedidos])
+  return nuevo
+}
+
+// Guarda la calificación (estrellas + comentario) sobre un pedido existente.
+export function calificarPedido(id, { estrellas, comentario }) {
+  const pedidos = leerPedidos()
+  const actualizados = pedidos.map((pedido) =>
+    pedido.id === id
+      ? {
+          ...pedido,
+          calificacion: {
+            estrellas,
+            comentario: comentario.trim(),
+            creadoEn: new Date().toISOString(),
+          },
+        }
+      : pedido,
+  )
+  guardarPedidos(actualizados)
+  return actualizados.find((pedido) => pedido.id === id) ?? null
+}

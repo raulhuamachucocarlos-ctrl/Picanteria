@@ -1,0 +1,129 @@
+// Carta digital (ruta "/"): busca, filtra por categoría y muestra los platos.
+import { useMemo, useState } from 'react'
+import ProductCard from '../components/ProductCard.jsx'
+import { CATEGORIAS, PLATOS } from '../data/menu.js'
+
+export default function Carta() {
+  // Filtros activos: categoría seleccionada + texto de búsqueda.
+  const [categoria, setCategoria] = useState('Todos')
+  const [busqueda, setBusqueda] = useState('')
+
+  // Recalcula la lista solo cuando cambian los filtros (evita filtrar en cada render).
+  const platosFiltrados = useMemo(() => {
+    const texto = busqueda.trim().toLowerCase()
+    return PLATOS.filter((plato) => {
+      // Ambos filtros se aplican a la vez (categoría Y texto).
+      const coincideCategoria =
+        categoria === 'Todos' || plato.categoria === categoria
+      const coincideBusqueda =
+        texto === '' ||
+        plato.nombre.toLowerCase().includes(texto) ||
+        plato.descripcion.toLowerCase().includes(texto)
+      return coincideCategoria && coincideBusqueda
+    })
+  }, [categoria, busqueda])
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
+      {/* Encabezado con el indicador de "abierto ahora" */}
+      <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-500">
+            Picantería Sabor Arequipeño
+          </p>
+          <h1 className="mt-2 font-display text-4xl font-bold text-brand-950 sm:text-5xl">
+            Carta Digital
+          </h1>
+          <p className="mt-2 max-w-xl text-brand-700">
+            Elige tus platos favoritos y arma tu pedido. Toca “Agregar” y lo
+            guardamos en tu carrito.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-2 self-start rounded-full bg-leaf-100 px-4 py-2 text-xs font-bold uppercase tracking-wide text-leaf-700 sm:self-auto">
+          <span className="h-2 w-2 rounded-full bg-leaf-500" />
+          Abierto ahora · 12:00 – 21:00
+        </span>
+      </header>
+
+      {/* Buscador + píldoras de categoría */}
+      <div className="mb-6 flex flex-col gap-4 rounded-3xl border border-brand-200 bg-white/70 p-4 sm:p-5">
+        <label className="relative w-full">
+          <span className="sr-only">Buscar plato</span>
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-500"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
+          </svg>
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(event) => setBusqueda(event.target.value)}
+            placeholder="Buscar en la carta…"
+            className="w-full rounded-full border border-brand-300 bg-white py-3 pl-12 pr-4 text-sm text-brand-900 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-300"
+          />
+        </label>
+
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
+          {CATEGORIAS.map((opcion) => (
+            <button
+              key={opcion}
+              type="button"
+              onClick={() => setCategoria(opcion)}
+              className={`shrink-0 rounded-full px-5 py-2 text-sm font-semibold transition ${
+                categoria === opcion
+                  ? 'bg-brand-600 text-brand-50 shadow'
+                  : 'bg-brand-100 text-brand-800 hover:bg-brand-200'
+              }`}
+            >
+              {opcion}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Contador de resultados y atajo para limpiar los filtros */}
+      <div className="mb-4 flex items-center justify-between">
+        <p className="text-sm text-brand-600">
+          {platosFiltrados.length} plato(s) disponibles
+        </p>
+        {(categoria !== 'Todos' || busqueda) && (
+          <button
+            type="button"
+            onClick={() => {
+              setCategoria('Todos')
+              setBusqueda('')
+            }}
+            className="text-sm font-semibold text-brand-600 hover:underline"
+          >
+            Limpiar filtros
+          </button>
+        )}
+      </div>
+
+      {/* Si no hay coincidencias, se muestra el estado vacío; si no, la grilla */}
+      {platosFiltrados.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-brand-300 bg-white/60 py-16 text-center">
+          <p className="text-4xl">🔎</p>
+          <p className="mt-3 font-display text-xl font-bold text-brand-900">
+            No encontramos ese plato
+          </p>
+          <p className="mt-1 text-sm text-brand-600">
+            Prueba con otra categoría u otra búsqueda.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {platosFiltrados.map((plato) => (
+            <ProductCard key={plato.id} plato={plato} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
